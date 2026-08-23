@@ -79,6 +79,26 @@ export function LoginForm() {
       return;
     }
 
+    const syncPayload = syncResponse.ok
+      ? ((await syncResponse.json().catch(() => null)) as {
+          data?: { synchronized?: boolean; fallbackSession?: boolean };
+        } | null)
+      : null;
+
+    if (syncPayload?.data?.fallbackSession) {
+      // Backup-password login: the server already issued a self-contained
+      // session cookie, so there is no Supabase sign-in step to perform.
+      setIsPending(false);
+      const requestedCallback = searchParams.get("callbackUrl");
+      const callback =
+        requestedCallback?.startsWith("/") && !requestedCallback.startsWith("//")
+          ? requestedCallback
+          : "/dashboard";
+      router.push(callback);
+      router.refresh();
+      return;
+    }
+
     const supabasePassword = syncResponse.ok
       ? await deriveSupabasePassword(password)
       : null;

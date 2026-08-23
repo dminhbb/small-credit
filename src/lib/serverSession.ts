@@ -1,13 +1,21 @@
+import { cookies } from "next/headers";
 import { createSupabaseServerClientFromHeaders } from "./supabaseServer";
+import { FALLBACK_SESSION_COOKIE, verifyFallbackSessionToken } from "./fallback-session";
 import { prisma } from "./prisma";
 
 export async function getServerSession() {
   const supabase = createSupabaseServerClientFromHeaders();
 
   const { data, error } = await supabase.auth.getUser();
-  const email = data.user?.email;
+  let email = data.user?.email;
 
-  if (error || !email) return null;
+  if (error || !email) {
+    const cookieStore = await cookies();
+    const fallbackToken = cookieStore.get(FALLBACK_SESSION_COOKIE)?.value;
+    email = verifyFallbackSessionToken(fallbackToken) ?? undefined;
+  }
+
+  if (!email) return null;
 
   const user = await prisma.user.findUnique({ where: { email }, include: { bank: true } });
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { createSupabaseServerClient } from "./src/lib/supabaseServer";
+import { FALLBACK_SESSION_COOKIE, verifyFallbackSessionToken } from "./src/lib/fallback-session";
 import { prisma } from "./src/lib/prisma";
 
 const ADMIN_ROUTES = ["/admin", "/api/admin"];
@@ -26,25 +27,32 @@ export default async function proxy(req: NextRequest) {
   const supabase = createSupabaseServerClient(req, response);
 
   const { data: userData, error: authError } = await supabase.auth.getUser();
-  const authenticatedUser = authError ? null : userData.user;
+  let authenticatedEmail = authError ? null : userData.user?.email ?? null;
+
+  if (!authenticatedEmail) {
+    const fallbackToken = req.cookies.get(FALLBACK_SESSION_COOKIE)?.value;
+    authenticatedEmail = verifyFallbackSessionToken(fallbackToken);
+  }
+
+  const hasSession = Boolean(authenticatedEmail);
 
   let role: "ADMIN" | "BANK_ADMIN" | "ACCOUNT" | undefined;
 
-  if (authenticatedUser?.email) {
-    const user = await prisma.user.findUnique({ where: { email: authenticatedUser.email } });
+  if (authenticatedEmail) {
+    const user = await prisma.user.findUnique({ where: { email: authenticatedEmail } });
     if (user?.isActive) {
       role = isAppRole(user.role) ? user.role : undefined;
     }
   }
 
-  debugLog("request", pathname, "session", !!authenticatedUser, "role", role);
+  debugLog("request", pathname, "session", hasSession, "role", role);
 
-  if (!authenticatedUser && !AUTH_ROUTES.some((route) => pathname.startsWith(route))) {
+  if (!hasSession && !AUTH_ROUTES.some((route) => pathname.startsWith(route))) {
     debugLog("redirect to /login because no session and not auth route");
     return NextResponse.redirect(new URL("/login", req.url));
   }
 
-  if (authenticatedUser && pathname === "/login") {
+  if (hasSession && pathname === "/login") {
     if (!role) {
       debugLog("session present but invalid role, allow /login to render");
       return response;
@@ -55,7 +63,7 @@ export default async function proxy(req: NextRequest) {
     return NextResponse.redirect(new URL(target, req.url));
   }
 
-  if (!role && authenticatedUser && pathname !== "/login") {
+  if (!role && hasSession && pathname !== "/login") {
     debugLog("redirect to /login because session exists but role invalid or missing");
     return NextResponse.redirect(new URL("/login", req.url));
   }

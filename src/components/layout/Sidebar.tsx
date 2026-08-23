@@ -161,7 +161,10 @@ export function Sidebar({
   const isAdminRole = user.role === "ADMIN" || user.role === "BANK_ADMIN";
 
   async function handleLogout() {
-    await supabase.auth.signOut();
+    await Promise.allSettled([
+      supabase.auth.signOut(),
+      fetch("/api/auth/logout", { method: "POST" }),
+    ]);
     // router not available here; use location change
     window.location.href = "/login";
   }
