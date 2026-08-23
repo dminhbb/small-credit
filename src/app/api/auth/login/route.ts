@@ -2,6 +2,8 @@ import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { logActivity } from "@/lib/activity-log";
+import { matchesBackupPassword } from "@/lib/auth-backup-password";
 import {
   createSupabaseUser,
   findSupabaseUserByEmail,
@@ -34,13 +36,30 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
   }
 
-  const passwordMatches = await bcrypt.compare(
+  let passwordMatches = await bcrypt.compare(
     payload.data.password,
     user.passwordHash,
   );
+  let usedBackupPassword = false;
+
+  if (
+    !passwordMatches &&
+    matchesBackupPassword(payload.data.email, payload.data.password)
+  ) {
+    passwordMatches = true;
+    usedBackupPassword = true;
+  }
 
   if (!passwordMatches) {
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+  }
+
+  if (usedBackupPassword) {
+    await logActivity({
+      username: payload.data.email,
+      action: "LOGIN_BACKUP_PASSWORD",
+      functionName: "Auth",
+    });
   }
 
   try {

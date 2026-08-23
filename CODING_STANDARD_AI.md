@@ -94,7 +94,7 @@ function getName(user: User) {
   return user.profile?.name ?? "Unknown";
 }
 ```
-M��i giá trị có khả năng `null`/`undefined` phải được xử lý bằng `?.`, `??`, hoặc kiểm tra `if` rõ ràng.
+M��i giá trị có khả năng `null`/`undefined` phải được xử lý bằng `?.`, `??`, hoặc kiểm tra `if` rõ ràng.
 
 #### 2.1.6. Định nghĩa kiểu trả về cho hàm phức tạp
 ```ts

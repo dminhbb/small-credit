@@ -70,18 +70,41 @@ export function LoginForm() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
     });
+
+    if (!syncResponse.ok && syncResponse.status >= 500) {
+      setIsPending(false);
+      showAlert(
+        "Dịch vụ xác thực tạm thời không khả dụng. Vui lòng thử lại sau.",
+      );
+      return;
+    }
+
     const supabasePassword = syncResponse.ok
       ? await deriveSupabasePassword(password)
       : null;
 
     const { data, error } = supabasePassword
       ? await supabase.auth.signInWithPassword({
-      email,
+          email,
           password: supabasePassword,
         })
-      : { data: { user: null }, error: new Error("Login synchronization failed") };
+      : { data: { user: null }, error: null };
 
     setIsPending(false);
+
+    if (error?.code === "email_provider_disabled") {
+      showAlert(
+        "Supabase Email provider đang bị tắt. Quản trị viên cần bật Email provider trong Supabase Authentication.",
+      );
+      return;
+    }
+
+    if (error && (error.status ?? 0) >= 500) {
+      showAlert(
+        "Supabase Auth đang gặp sự cố. Vui lòng thử đăng nhập lại sau.",
+      );
+      return;
+    }
 
     if (error || !data?.user) {
       const statusResponse = await fetch("/api/auth/account-status", {
