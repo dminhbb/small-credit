@@ -4,35 +4,12 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { logActivity } from "@/lib/activity-log";
 import { matchesBackupPassword } from "@/lib/auth-backup-password";
-import {
-  FALLBACK_SESSION_COOKIE,
-  FALLBACK_SESSION_MAX_AGE,
-  createFallbackSessionToken,
-} from "@/lib/fallback-session";
-import {
-  createSupabaseUser,
-  findSupabaseUserByEmail,
-  updateSupabaseUserPassword,
-} from "@/lib/supabase-user-admin";
+import { SESSION_COOKIE, createSession, isSecureRequest } from "@/lib/session";
 
 const loginSchema = z.object({
   email: z.email(),
   password: z.string().min(1).max(72),
 });
-
-async function syncSupabaseUser(
-  email: string,
-  password: string,
-  profile: { fullName: string; role: string; isActive: boolean },
-): Promise<void> {
-  const authUser = await findSupabaseUserByEmail(email);
-
-  if (authUser) {
-    await updateSupabaseUserPassword(email, password);
-  } else {
-    await createSupabaseUser(email, password, profile);
-  }
-}
 
 export async function POST(request: Request) {
   const payload = loginSchema.safeParse(await request.json());
@@ -44,10 +21,10 @@ export async function POST(request: Request) {
   const user = await prisma.user.findUnique({
     where: { email: payload.data.email },
     select: {
+      id: true,
+      username: true,
       isActive: true,
       passwordHash: true,
-      fullName: true,
-      role: true,
     },
   });
 
@@ -73,60 +50,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
   }
 
-  const profile = {
-    fullName: user.fullName,
-    role: user.role,
-    isActive: user.isActive,
-  };
+  const { token, expires } = await createSession(user.id);
 
-  // Backup-password logins must not depend on Supabase: that dependency is
-  // exactly what the backup path exists to route around. Sync to Supabase on
-  // a best-effort basis and authenticate via a self-contained signed cookie
-  // instead of the Supabase session.
-  if (usedBackupPassword) {
-    await logActivity({
-      username: payload.data.email,
-      action: "LOGIN_BACKUP_PASSWORD",
-      functionName: "Auth",
-    });
+  await logActivity({
+    username: user.username,
+    action: usedBackupPassword ? "LOGIN_BACKUP_PASSWORD" : "LOGIN",
+    functionName: "Auth",
+  });
 
-    try {
-      await syncSupabaseUser(payload.data.email, payload.data.password, profile);
-    } catch (error) {
-      console.error(
-        "[auth/login] Supabase sync failed during backup-password login",
-        error,
-      );
-    }
+  const response = NextResponse.json({ data: { authenticated: true } });
 
-    const response = NextResponse.json({
-      data: { synchronized: true, fallbackSession: true },
-    });
+  response.cookies.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    secure: isSecureRequest(request),
+    sameSite: "lax",
+    path: "/",
+    expires,
+  });
 
-    response.cookies.set(
-      FALLBACK_SESSION_COOKIE,
-      createFallbackSessionToken(payload.data.email),
-      {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-        maxAge: FALLBACK_SESSION_MAX_AGE,
-      },
-    );
-
-    return response;
-  }
-
-  try {
-    await syncSupabaseUser(payload.data.email, payload.data.password, profile);
-  } catch (error) {
-    console.error("[auth/login] Supabase sync failed", error);
-    return NextResponse.json(
-      { error: "Authentication account could not be synchronized" },
-      { status: 503 },
-    );
-  }
-
-  return NextResponse.json({ data: { synchronized: true } });
+  return response;
 }

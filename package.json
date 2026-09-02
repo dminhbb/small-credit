@@ -5,18 +5,18 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:portable": "node scripts/build-portable.mjs",
     "start": "next start",
     "lint": "eslint",
     "postinstall": "prisma generate",
     "seed": "node prisma/seed.mjs",
-    "sync-supabase-users": "node scripts/sync-supabase-users.mjs"
+    "db:export": "node scripts/export-db.mjs",
+    "db:import": "node scripts/import-db.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
-    "@supabase/auth-helpers-nextjs": "^0.15.0",
-    "@supabase/supabase-js": "^2.110.2",
     "@tanstack/react-table": "^8.21.3",
     "@types/bcryptjs": "^2.4.6",
     "bcryptjs": "^3.0.3",

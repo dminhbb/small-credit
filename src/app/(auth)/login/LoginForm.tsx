@@ -2,11 +2,9 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, Eye, EyeOff, Lock, Mail } from "lucide-react";
-import supabase from "@/lib/supabaseClient";
 import { resolveLoginEmail } from "@/lib/login-identity";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/Button";
-import { deriveSupabasePassword } from "@/lib/supabase-password";
 
 export function LoginForm() {
   const router = useRouter();
@@ -65,68 +63,22 @@ export function LoginForm() {
 
     setIsPending(true);
 
-    const syncResponse = await fetch("/api/auth/login", {
+    const response = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
     });
 
-    if (!syncResponse.ok && syncResponse.status >= 500) {
-      setIsPending(false);
-      showAlert(
-        "Dịch vụ xác thực tạm thời không khả dụng. Vui lòng thử lại sau.",
-      );
-      return;
-    }
-
-    const syncPayload = syncResponse.ok
-      ? ((await syncResponse.json().catch(() => null)) as {
-          data?: { synchronized?: boolean; fallbackSession?: boolean };
-        } | null)
-      : null;
-
-    if (syncPayload?.data?.fallbackSession) {
-      // Backup-password login: the server already issued a self-contained
-      // session cookie, so there is no Supabase sign-in step to perform.
-      setIsPending(false);
-      const requestedCallback = searchParams.get("callbackUrl");
-      const callback =
-        requestedCallback?.startsWith("/") && !requestedCallback.startsWith("//")
-          ? requestedCallback
-          : "/dashboard";
-      router.push(callback);
-      router.refresh();
-      return;
-    }
-
-    const supabasePassword = syncResponse.ok
-      ? await deriveSupabasePassword(password)
-      : null;
-
-    const { data, error } = supabasePassword
-      ? await supabase.auth.signInWithPassword({
-          email,
-          password: supabasePassword,
-        })
-      : { data: { user: null }, error: null };
-
     setIsPending(false);
 
-    if (error?.code === "email_provider_disabled") {
-      showAlert(
-        "Supabase Email provider đang bị tắt. Quản trị viên cần bật Email provider trong Supabase Authentication.",
-      );
-      return;
-    }
+    if (!response.ok) {
+      if (response.status >= 500) {
+        showAlert(
+          "Dịch vụ xác thực tạm thời không khả dụng. Vui lòng thử lại sau.",
+        );
+        return;
+      }
 
-    if (error && (error.status ?? 0) >= 500) {
-      showAlert(
-        "Supabase Auth đang gặp sự cố. Vui lòng thử đăng nhập lại sau.",
-      );
-      return;
-    }
-
-    if (error || !data?.user) {
       const statusResponse = await fetch("/api/auth/account-status", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -143,7 +95,7 @@ export function LoginForm() {
       return;
     }
 
-    // Successful login — navigate to callback or dashboard
+    // Successful login — the server already set the session cookie.
     const requestedCallback = searchParams.get("callbackUrl");
     const callback = requestedCallback?.startsWith("/") && !requestedCallback.startsWith("//")
       ? requestedCallback

@@ -1,12 +1,18 @@
 import { NextResponse } from "next/server";
-import { FALLBACK_SESSION_COOKIE } from "@/lib/fallback-session";
+import { cookies } from "next/headers";
+import { SESSION_COOKIE, deleteSession, isSecureRequest } from "@/lib/session";
 
-export async function POST() {
+export async function POST(request: Request) {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
+
+  await deleteSession(token);
+
   const response = NextResponse.json({ data: { loggedOut: true } });
 
-  response.cookies.set(FALLBACK_SESSION_COOKIE, "", {
+  response.cookies.set(SESSION_COOKIE, "", {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: isSecureRequest(request),
     sameSite: "lax",
     path: "/",
     maxAge: 0,

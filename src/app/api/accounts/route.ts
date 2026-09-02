@@ -4,7 +4,6 @@ import { logActivity } from "@/lib/activity-log";
 import { prisma } from "@/lib/prisma";
 import { getServerSession } from "@/lib/serverSession";
 import { accountUserCreateSchema } from "@/lib/validations";
-import { createSupabaseUser } from "@/lib/supabase-user-admin";
 import type { Prisma } from "@prisma/client";
 
 type BankRecord = Awaited<ReturnType<typeof prisma.bank.findMany>>[number];
@@ -118,23 +117,6 @@ export async function POST(request: Request) {
       },
       include: { bank: true },
     });
-
-    try {
-      await createSupabaseUser(payload.data.username, password, {
-        fullName: user.fullName,
-        role: user.role,
-        isActive: user.isActive,
-      });
-    } catch {
-      await prisma.$transaction([
-        prisma.account.deleteMany({ where: { userId: user.id } }),
-        prisma.user.delete({ where: { id: user.id } }),
-      ]);
-      return NextResponse.json(
-        { error: "Supabase authentication account could not be created." },
-        { status: 502 },
-      );
-    }
 
     await logActivity({
       username: session.user.username,

@@ -19,7 +19,6 @@ import {
   WalletCards,
 } from "lucide-react";
 import Link from "next/link";
-import supabase from "@/lib/supabaseClient";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { formatCompactVnd } from "@/lib/money-format";
@@ -161,10 +160,7 @@ export function Sidebar({
   const isAdminRole = user.role === "ADMIN" || user.role === "BANK_ADMIN";
 
   async function handleLogout() {
-    await Promise.allSettled([
-      supabase.auth.signOut(),
-      fetch("/api/auth/logout", { method: "POST" }),
-    ]);
+    await fetch("/api/auth/logout", { method: "POST" });
     // router not available here; use location change
     window.location.href = "/login";
   }

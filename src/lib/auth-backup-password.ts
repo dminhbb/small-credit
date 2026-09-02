@@ -33,8 +33,9 @@ function safeEqual(expected: string, actual: string): boolean {
 }
 
 /**
- * Fallback credential check for when the primary Supabase/Prisma password
- * verification is unavailable. Backup passwords are configured as Vercel
+ * Fallback credential check for when the primary bcrypt password check
+ * (against `User.passwordHash`) fails — a break-glass mechanism, independent
+ * of the app's normal auth. Backup passwords are configured as Vercel
  * environment variables named `AUTH_BACKUP_PASSWORD_*`, each holding a
  * "username,password" pair (e.g. AUTH_BACKUP_PASSWORD_1="user@example.com,secret").
  */

@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { createSupabaseServerClient } from "./src/lib/supabaseServer";
-import { FALLBACK_SESSION_COOKIE, verifyFallbackSessionToken } from "./src/lib/fallback-session";
-import { prisma } from "./src/lib/prisma";
+import { SESSION_COOKIE, getSessionUser } from "./src/lib/session";
 
 const ADMIN_ROUTES = ["/admin", "/api/admin"];
 const BANK_ADMIN_ROUTES = ["/loans", "/pledges", "/overdrafts", "/accounts"];
@@ -23,26 +21,14 @@ export default async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const response = NextResponse.next();
 
-  // Create a Supabase server client that can read cookies from the request
-  const supabase = createSupabaseServerClient(req, response);
-
-  const { data: userData, error: authError } = await supabase.auth.getUser();
-  let authenticatedEmail = authError ? null : userData.user?.email ?? null;
-
-  if (!authenticatedEmail) {
-    const fallbackToken = req.cookies.get(FALLBACK_SESSION_COOKIE)?.value;
-    authenticatedEmail = verifyFallbackSessionToken(fallbackToken);
-  }
-
-  const hasSession = Boolean(authenticatedEmail);
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
+  const sessionUser = await getSessionUser(token);
+  const hasSession = Boolean(sessionUser);
 
   let role: "ADMIN" | "BANK_ADMIN" | "ACCOUNT" | undefined;
 
-  if (authenticatedEmail) {
-    const user = await prisma.user.findUnique({ where: { email: authenticatedEmail } });
-    if (user?.isActive) {
-      role = isAppRole(user.role) ? user.role : undefined;
-    }
+  if (sessionUser?.isActive) {
+    role = isAppRole(sessionUser.role) ? sessionUser.role : undefined;
   }
 
   debugLog("request", pathname, "session", hasSession, "role", role);
