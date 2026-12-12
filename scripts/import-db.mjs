@@ -1,68 +1,77 @@
-// Imports a SQL dump (from export-db.mjs, or one of the repo's
-// backup_*.sql files) into the database at DATABASE_URL. Intended for
-// loading data into a fresh, empty native PostgreSQL install — for local
-// dev or a portable-build target machine.
+// Loads a dump made by export-db.mjs into the local database at
+// DATABASE_URL_LOCAL. The target must be empty. Everything runs in one
+// transaction, so a failed import leaves the database untouched.
 //
 // Usage:
 //   npm run db:import -- path/to/dump.sql
 //
-// Requires the PostgreSQL client tools (psql) installed and on PATH, and an
-// empty target database (the dump includes CREATE TABLE statements).
+// See db-common.mjs for the environment variables.
 
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { config as loadEnv } from "dotenv";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, fail, libpqConnection, localTargetUrl, pgTool } from "./db-common.mjs";
 
-// Prefer .env.local (Next.js convention, what `npm run dev` actually uses),
-// falling back to .env. dotenv never overrides a var that's already set, so
-// loading both in this order is safe.
-for (const file of [".env.local", ".env"]) {
-  if (existsSync(file)) {
-    loadEnv({ path: file });
-  }
-}
-
-// See export-db.mjs for why DIRECT_URL is preferred over a pooled DATABASE_URL.
-const databaseUrl = process.env.DIRECT_URL || process.env.DATABASE_URL;
 const dumpFile = process.argv[2];
 
-if (!databaseUrl) {
-  console.error("DATABASE_URL is not set (check your .env / .env.local).");
-  process.exit(1);
-}
-
-if (databaseUrl.includes("pgbouncer=true") && !process.env.DIRECT_URL) {
-  console.warn(
-    "Warning: DATABASE_URL looks like a pooled (PgBouncer) connection string.\n" +
-      "psql usually fails against it. In Supabase, copy the 'Direct connection'\n" +
-      "string (port 5432, no pgbouncer=true) into DIRECT_URL in .env.local and re-run.",
-  );
-}
-
 if (!dumpFile) {
-  console.error("Usage: npm run db:import -- <path-to-dump.sql>");
-  process.exit(1);
+  fail("Usage: npm run db:import -- <path-to-dump.sql>");
 }
 
 if (!existsSync(dumpFile)) {
-  console.error(`Dump file not found: ${dumpFile}`);
-  process.exit(1);
+  fail(`Dump file not found: ${dumpFile}`);
 }
 
-console.log(`Importing ${dumpFile} into the database at DATABASE_URL ...`);
-console.log("The target database is expected to be empty (fresh install).");
+const target = localTargetUrl();
+const { url, env } = libpqConnection(target);
+const psql = pgTool("psql");
+const baseArgs = [url, "--no-psqlrc", "--set", "ON_ERROR_STOP=1"];
 
-// No `shell: true` here on purpose — see export-db.mjs for why.
-const result = spawnSync("psql", [databaseUrl, "-v", "ON_ERROR_STOP=1", "-f", dumpFile], {
-  stdio: "inherit",
-});
+const check = spawnSync(
+  psql,
+  [
+    ...baseArgs,
+    "--tuples-only",
+    "--no-align",
+    "--command",
+    "select count(*) from information_schema.tables where table_schema = 'public'",
+  ],
+  { env, encoding: "utf8" },
+);
+
+if (check.error || check.status !== 0) {
+  fail(`Could not query the target database: ${check.error?.message ?? check.stderr}`);
+}
+
+if (check.stdout.trim() !== "0") {
+  fail(`${describe(target)} already has tables. Import needs an empty database.`);
+}
+
+// The `public` schema already exists in every new database, so the statements
+// that recreate it would abort the import.
+const sql = readFileSync(dumpFile, "utf8").replace(
+  /^(CREATE SCHEMA public;|COMMENT ON SCHEMA public IS .*;)\r?$/gm,
+  "",
+);
+const preparedFile = path.join(tmpdir(), `db-import-${process.pid}.sql`);
+writeFileSync(preparedFile, sql);
+
+console.log(`Importing ${dumpFile} into ${describe(target)} ...`);
+
+let result;
+try {
+  result = spawnSync(
+    psql,
+    [...baseArgs, "--quiet", "--single-transaction", "--file", preparedFile],
+    { stdio: "inherit", env },
+  );
+} finally {
+  rmSync(preparedFile, { force: true });
+}
 
 if (result.error) {
-  console.error(
-    "Could not run psql. Install the PostgreSQL client tools and make sure psql is on PATH.",
-  );
-  console.error(result.error.message);
-  process.exit(1);
+  fail(`Could not run psql (set PG_BIN or add it to PATH): ${result.error.message}`);
 }
 
-process.exit(result.status ?? 0);
+process.exit(result.status ?? 1);

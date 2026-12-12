@@ -53,26 +53,23 @@ Kết nối Prisma chỉ phụ thuộc **một biến duy nhất**: `DATABASE_UR
 
 > Lưu ý: **không nên đổi sang SQLite.** Schema dùng nhiều `Decimal @db.Decimal(18,2)` cho số tiền/lãi suất và nhiều `enum` — cả hai đều không được Prisma hỗ trợ trên SQLite (Decimal mất độ chính xác, enum phải viết lại thành String). Dùng Postgres cho mọi môi trường để giữ đúng behaviour và tránh sai số tiền.
 
-### Tạo schema trên Postgres local mới cài
-```
-npx prisma migrate deploy
-```
-Lệnh này tạo đầy đủ bảng/enum theo `prisma/migrations` trên database rỗng vừa tạo — chạy một lần trước khi dùng lần đầu (hoặc sau khi cài đặt PostgreSQL mới trên một máy khác).
+### Chuyển dữ liệu từ Supabase xuống Postgres local
+Lưu ý: `npx prisma migrate deploy` **không** tạo được schema trên CSDL rỗng (migration hiện có chỉ sửa bảng đã tồn tại). Cách tạo schema là nạp bản export từ Supabase.
 
-### Export / import dữ liệu giữa các CSDL
-Hai script dùng `pg_dump`/`psql` (cần cài PostgreSQL client tools — có sẵn khi cài PostgreSQL server) để chuyển dữ liệu giữa Supabase và Postgres local, hoặc giữa 2 máy bất kỳ:
-```
-npm run db:export -- my-export.sql      # dump DB đang trỏ ở DATABASE_URL
-npm run db:import -- my-export.sql      # nạp vào DB đang trỏ ở DATABASE_URL (cần trống)
-```
-- Script tự đọc `.env.local` rồi `.env`.
-- **Nếu `DATABASE_URL` là connection string pooled của Supabase** (`pgbouncer=true`, cổng 6543) — `pg_dump`/`psql` sẽ báo lỗi vì không hỗ trợ tham số đó. Thêm biến `DIRECT_URL` trong `.env.local` = "Direct connection" string của Supabase (cổng 5432, không có `pgbouncer=true`) — 2 script sẽ tự ưu tiên dùng `DIRECT_URL` khi có. Xem `.env.example`.
-- Với Postgres local cài trực tiếp (không qua pooler), không cần `DIRECT_URL`.
+Khai báo trong `.env.local`:
+- `DIRECT_URL`: "Direct connection" của Supabase (nguồn, chỉ đọc).
+- `DATABASE_URL_LOCAL`: CSDL Postgres local, đã tạo sẵn và còn rỗng (đích).
+- `PG_BIN`: thư mục chứa `pg_dump`/`psql` nếu chúng không có trong PATH, ví dụ `D:/PORTABLE/pgsql/bin`.
 
-Quy trình đầy đủ để đưa dữ liệu (ví dụ từ Supabase) xuống một máy local/portable mới:
-1. Trỏ `DATABASE_URL`/`DIRECT_URL` về nguồn (Supabase) → `npm run db:export -- data.sql`.
-2. Trên máy đích: cài PostgreSQL, tạo DB rỗng, trỏ `DATABASE_URL` vào DB đó.
-3. `npm run db:import -- data.sql` để nạp toàn bộ schema + dữ liệu (không cần chạy `prisma migrate deploy` trước, vì file dump đã có sẵn cấu trúc bảng).
+```
+npm run db:export -- db-export.sql     # dump schema public từ DIRECT_URL
+npm run db:import -- db-export.sql     # nạp vào DATABASE_URL_LOCAL (chỉ localhost, phải rỗng)
+npm run db:verify                      # đối chiếu số dòng và tổng các cột số
+```
+
+Sau đó đặt `DATABASE_URL` bằng giá trị của `DATABASE_URL_LOCAL`. File dump chứa dữ liệu thật và hash mật khẩu: **không commit** (`db-export*.sql` đã nằm trong `.gitignore`).
+
+Cảnh báo: Prisma CLI và `npm run seed` chỉ đọc file `.env`, không đọc `.env.local`. Kiểm tra `DATABASE_URL` trong `.env` trước khi chạy, tránh ghi nhầm vào production.
 
 ## Đóng gói bản portable (standalone) để chạy trên máy khác
 `next.config.ts` đã bật `output: "standalone"`. Chạy:
@@ -84,8 +81,8 @@ Script [scripts/build-portable.mjs](scripts/build-portable.mjs) sẽ `next build
 Cách mang sang máy khác:
 1. Copy/zip nguyên thư mục `.next/standalone` sang máy đích.
 2. Cài Node.js (khuyến nghị cùng major version) trên máy đích — không cần cài lại `npm install`.
-3. Cài PostgreSQL trên máy đích, tạo DB rỗng, rồi nạp dữ liệu bằng `npm run db:import` (xem mục export/import ở trên) — chạy từ máy dev có sẵn `node_modules`/`npm`, trỏ `DATABASE_URL` vào Postgres của máy đích (qua mạng LAN) hoặc chạy ngay trên máy đích nếu nó cũng có Node.js.
-4. Tạo file `.env` cạnh `server.js` trên máy đích. **Quan trọng: `server.js` KHÔNG tự đọc `.env`** — phải set biến môi trường thật (qua `.env` + một tool load dotenv, hoặc set trực tiếp ở OS/PM2/systemd) gồm tối thiểu: `DATABASE_URL` (trỏ vào Postgres local vừa cài ở bước 3), và tuỳ chọn `AUTH_BACKUP_PASSWORD_*` nếu muốn có mật khẩu backup khẩn cấp. Không cần biến Supabase nào — auth hoàn toàn tự chứa, máy đích không cần mạng ra ngoài để đăng nhập được.
-5. Chạy: `node server.js` (đổi cổng/host bằng `PORT`, `HOSTNAME`, ví dụ `PORT=8080 node server.js`).
+3. Cài PostgreSQL trên máy đích, tạo DB rỗng, rồi nạp dữ liệu bằng `npm run db:import` (xem mục trên) — chạy trên một máy có mã nguồn và `npm`, với `DATABASE_URL_LOCAL` trỏ vào Postgres của máy đó.
+4. `server.js` **tự đọc file `.env`** cạnh nó. Bản build hiện chép cả `.env` của máy build vào `.next/standalone`, nên **phải xoá/thay file đó** trước khi mang đi: cần tối thiểu `DATABASE_URL` (Postgres local của máy đích), và tuỳ chọn `AUTH_BACKUP_PASSWORD_*`. Không cần biến Supabase nào.
+5. Chạy: `node server.js`. Mặc định server nghe trên mọi card mạng; đặt `HOSTNAME=127.0.0.1` để chỉ máy đó truy cập được. `PORT` phải đặt ở biến môi trường của shell, không đặt trong `.env`.
 
 Đã build thử và chạy `node server.js` thành công (trả về HTTP 200 ở `/login`) để xác nhận bản standalone tự chạy được, không thiếu file.

@@ -121,6 +121,7 @@ function statusLabel(saving: Saving) {
 
 function historyLabel(action: string) {
   const labels: Record<string, string> = {
+    AUTO_RENEWAL: "Tự gia hạn",
     DAILY_ACCRUAL: "Cộng lãi ngày",
     FULL_WITHDRAWAL: "Rút toàn bộ",
     OPEN_SAVING: "Gửi mới",

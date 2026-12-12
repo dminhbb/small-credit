@@ -11,7 +11,8 @@
     "postinstall": "prisma generate",
     "seed": "node prisma/seed.mjs",
     "db:export": "node scripts/export-db.mjs",
-    "db:import": "node scripts/import-db.mjs"
+    "db:import": "node scripts/import-db.mjs",
+    "db:verify": "node scripts/verify-db.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",

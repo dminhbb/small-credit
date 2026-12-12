@@ -5,6 +5,7 @@ import { logActivity } from "@/lib/activity-log";
 import { getServerSession } from "@/lib/serverSession";
 import { prisma } from "@/lib/prisma";
 import {
+  accrueActiveSavingsForUser,
   addMonths,
   resolveBasicSavingRate,
   resolveCurrentSavingRate,
@@ -22,6 +23,8 @@ export async function GET() {
   if (session.user.role !== "ACCOUNT") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+
+  await accrueActiveSavingsForUser(session.user.id);
 
   const savings = await prisma.saving.findMany({
     where: { account: { userId: session.user.id } },
